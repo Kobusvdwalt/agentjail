@@ -23,7 +23,7 @@ Quick reference for agents modifying this codebase.
 | `src/agentjail/sandbox/chroot.py` | `ChrootRunner` — chroot + user-namespace sandbox. `setup_sandbox()` copies system dirs, `run_command()` invokes the helper. |
 | `src/agentjail/sandbox/_chroot_exec.py` | Helper script invoked as subprocess by `ChrootRunner`. Performs unshare → uid map → chroot → rlimits → fork → execve. |
 | `src/agentjail/sandbox/bare.py` | `BareRunner` — no-isolation runner. Runs commands directly as subprocesses. For prototyping / locked-down K8s. |
-| `src/agentjail/sandbox/filesystem.py` | Host-side filesystem operations (`fs_read`, `fs_write`, etc.) with `_resolve_safe()` path traversal protection. |
+| `src/agentjail/sandbox/filesystem.py` | Host-side filesystem operations. `fs_read`, `fs_write_file`, `fs_stat`, `fs_list`, `fs_mkdir` and `fs_delete` walk from the sandbox root by directory descriptor and never follow symbolic links. `fs_write` (uploads) and `_resolve_safe()` (hosted files) work in directories sandboxed code cannot write. |
 | `src/agentjail/sandbox/egress.py` | Allowlisted egress: host pattern parsing (`parse_rule`), `EgressPolicy` (host/port and resolved-address checks) and `EgressProxy`, the HTTP/CONNECT proxy served on a per-command Unix socket by `serve()`. |
 | `native/agentjail_egress.c` | The in-jail forwarder `agentjail-egress`, built statically in both Dockerfiles. Listens on jail loopback, relays to the proxy socket, runs the command and returns its status. |
 | `src/agentjail/sandbox/resources.py` | Glob matching for per-sandbox resource selection. `matches()` / `selected_paths()` drive the `sandbox_resources` listing; `mount_roots()` collapses a selection to the shallowest paths for `NsjailRunner` to bind-mount. |
@@ -36,7 +36,7 @@ Quick reference for agents modifying this codebase.
 | `src/agentjail/api/app.py` | FastAPI app factory. Registers route modules. |
 | `src/agentjail/api/routes/sandbox.py` | REST routes: create, inspect, stop, remove. |
 | `src/agentjail/api/routes/exec.py` | REST routes: shell (via /bin/sh -c). |
-| `src/agentjail/api/routes/filesystem.py` | REST routes: upload, direct download, host-file prepare + hosted fetch. |
+| `src/agentjail/api/routes/filesystem.py` | REST routes: upload, direct download, host-file prepare + hosted fetch, and the leased filesystem API (read, write, delete, stat, list, mkdir). |
 | `src/agentjail/api/routes/state.py` | REST route: raw state file dump (to be removed). |
 | `src/agentjail/mcp/server.py` | FastMCP tool definitions (10 tools). Uses global `_manager`. |
 

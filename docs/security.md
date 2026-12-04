@@ -64,6 +64,26 @@ authentication prevents unauthenticated control-plane calls but does not block
 access to metadata endpoints or other private services. Do not use
 `network: true` for untrusted code; use the egress allowlist instead.
 
+### Filesystem API
+
+Sandboxed code controls everything under `/home`, including symbolic links, and
+can change it while the service is handling a request. The filesystem API
+therefore never resolves a path and reopens it. Each operation walks from the
+sandbox root one component at a time, holding a directory descriptor opened with
+`O_NOFOLLOW`, and acts on the last name relative to that descriptor. A link
+swapped in at any point is refused rather than followed, so a request cannot be
+redirected to another sandbox or to the service's own files. This covers
+`fs/file`, `fs/stat`, `fs/list`, `fs/mkdir`, `fs/download`, `host` and
+`sandbox_read_media`. Recursive delete uses the descriptor-based `shutil.rmtree`,
+which does not descend through links.
+
+The lease-checked routes also fence a supervisor that lost its lease: it can no
+longer read or change the workspace through them. `fs/upload`, `fs/download` and
+`host` do not check a lease.
+
+Uploads and hosted files live in `uploads/` and `hosted/`, which sandboxed code
+cannot write, and still use `_resolve_safe()`.
+
 ## Network egress
 
 `AGENTJAIL_NETWORK_ALLOW` gives sandboxes without `network: true` a filtered way
@@ -108,8 +128,6 @@ What it does not do:
   and bind execution leases to its current assignment/run ownership.
 - Add aggregate disk/workspace quotas and retention. Per-file rlimits and bounded
   output do not bound total disk usage or prevent CPU/resource contention.
-- Resolve filesystem symlink-swap races between path resolution and file use.
-  `_resolve_safe()` rejects traversal at resolution time, not later mutation.
 - Restrict state access to supervisors; it still exposes internal paths and
   workspace configuration to authenticated administrators.
 - Pin production image/build inputs and verify recovery over the actual persistent

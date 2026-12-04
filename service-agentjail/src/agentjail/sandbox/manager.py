@@ -12,8 +12,14 @@ from agentjail.sandbox.lease import ExecutionLease, LeaseConflict, LeaseGrant
 
 from agentjail.config import AgentjailSettings
 from agentjail.sandbox.filesystem import (
-    fs_resolve,
+    fs_delete,
+    fs_list,
+    fs_mkdir,
+    fs_read,
+    fs_stat,
     fs_write,
+    fs_write_file,
+    missing_file_hint,
 )
 from agentjail.sandbox.models import (
     ExecResult,
@@ -372,22 +378,30 @@ class SandboxManager:
         await asyncio.gather(*timers, return_exceptions=True)
         await asyncio.gather(*(self._cancel_commands(id) for id in list(self._active)))
 
+    def _read(self, sandbox: SandboxState, path: str) -> bytes:
+        root_dir = Path(sandbox.root_dir)
+        try:
+            return fs_read(root_dir, path, self.settings.max_file_bytes)
+        except (FileNotFoundError, IsADirectoryError) as error:
+            raise FileNotFoundError(
+                f"Not a file: {path}{missing_file_hint(root_dir, path)}"
+            ) from error
+
     async def sandbox_host_file(self, sandbox_id: str, path: str) -> dict:
         sandbox = self._get_sandbox(sandbox_id)
         root_dir = Path(sandbox.root_dir)
-        source = fs_resolve(root_dir, path)
+        content = self._read(sandbox, path)
         hosted_dir = root_dir / "hosted"
         hosted_dir.mkdir(exist_ok=True)
-        ext = source.suffix
-        dest_name = f"{secrets.token_urlsafe(16)}{ext}"
-        dest = hosted_dir / dest_name
-        shutil.copy2(source, dest)
+        source = Path(path)
+        dest_name = f"{secrets.token_urlsafe(16)}{source.suffix}"
+        (hosted_dir / dest_name).write_bytes(content)
         from urllib.parse import quote
 
         return {
             "download_url": f"/api/v1/sandbox/{sandbox_id}/hosted/{dest_name}?filename={quote(source.name)}",
             "filename": source.name,
-            "size": dest.stat().st_size,
+            "size": len(content),
         }
 
     async def sandbox_hosted_resolve(self, sandbox_id: str, filename: str) -> Path:
@@ -399,9 +413,8 @@ class SandboxManager:
             raise FileNotFoundError(f"Not a file: {filename}")
         return resolved
 
-    async def sandbox_fs_download(self, sandbox_id: str, path: str) -> Path:
-        sandbox = self._get_sandbox(sandbox_id)
-        return fs_resolve(Path(sandbox.root_dir), path)
+    async def sandbox_fs_download(self, sandbox_id: str, path: str) -> bytes:
+        return self._read(self._get_sandbox(sandbox_id), path)
 
     async def sandbox_fs_write(
         self, sandbox_id: str, path: str, content: str | bytes
@@ -409,13 +422,56 @@ class SandboxManager:
         sandbox = self._get_sandbox(sandbox_id)
         fs_write(Path(sandbox.root_dir), path, content)
 
+    def _leased_root(self, sandbox_id: str, lease_token: str) -> Path:
+        sandbox = self._get_sandbox(sandbox_id)
+        self._require_lease(sandbox_id, lease_token)
+        return Path(sandbox.root_dir)
+
+    async def fs_read_file(
+        self,
+        sandbox_id: str,
+        lease_token: str,
+        path: str,
+        offset: int = 0,
+        length: int | None = None,
+    ) -> bytes:
+        root_dir = self._leased_root(sandbox_id, lease_token)
+        return fs_read(root_dir, path, self.settings.max_file_bytes, offset, length)
+
+    async def fs_write_file(
+        self,
+        sandbox_id: str,
+        lease_token: str,
+        path: str,
+        content: bytes,
+        parents: bool,
+        overwrite: bool,
+    ) -> None:
+        root_dir = self._leased_root(sandbox_id, lease_token)
+        fs_write_file(root_dir, path, content, parents, overwrite)
+
+    async def fs_stat(self, sandbox_id: str, lease_token: str, path: str) -> dict:
+        return fs_stat(self._leased_root(sandbox_id, lease_token), path)
+
+    async def fs_list(self, sandbox_id: str, lease_token: str, path: str) -> list[dict]:
+        return fs_list(self._leased_root(sandbox_id, lease_token), path)
+
+    async def fs_mkdir(
+        self, sandbox_id: str, lease_token: str, path: str, parents: bool
+    ) -> None:
+        fs_mkdir(self._leased_root(sandbox_id, lease_token), path, parents)
+
+    async def fs_delete(
+        self, sandbox_id: str, lease_token: str, path: str, recursive: bool
+    ) -> None:
+        fs_delete(self._leased_root(sandbox_id, lease_token), path, recursive)
+
     async def sandbox_read_media(self, sandbox_id: str, path: str) -> tuple[bytes, str]:
         """Read a media file from the sandbox and return its raw bytes and MIME type."""
         import mimetypes
 
         sandbox = self._get_sandbox(sandbox_id)
-        resolved = fs_resolve(Path(sandbox.root_dir), path)
-        mime_type, _ = mimetypes.guess_type(resolved.name)
+        mime_type, _ = mimetypes.guess_type(Path(path).name)
         if mime_type is None:
             raise ValueError(f"Cannot determine MIME type for: {path}")
         if not (mime_type.startswith("image/") or mime_type.startswith("audio/")):
@@ -423,7 +479,7 @@ class SandboxManager:
                 f"Unsupported media type '{mime_type}' for: {path}. "
                 "Only image/* and audio/* are supported."
             )
-        return resolved.read_bytes(), mime_type
+        return self._read(sandbox, path), mime_type
 
     def _get_sandbox(
         self, sandbox_id: str, require_running: bool = False

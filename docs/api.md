@@ -14,10 +14,61 @@ POST   /api/v1/sandbox/{id}/lease/release — revoke only the presented executio
 POST   /api/v1/sandbox/{id}/shell  — run shell command (via /bin/sh -c)
 POST   /api/v1/sandbox/{id}/fs/upload   — upload a file (multipart)
 GET    /api/v1/sandbox/{id}/fs/download?path= — download a file directly
+GET    /api/v1/sandbox/{id}/fs/file?path=     — read a file (lease)
+PUT    /api/v1/sandbox/{id}/fs/file?path=     — write a file from the request body (lease)
+DELETE /api/v1/sandbox/{id}/fs/file?path=     — delete a file or directory (lease)
+GET    /api/v1/sandbox/{id}/fs/stat?path=     — type, size and modified time (lease)
+GET    /api/v1/sandbox/{id}/fs/list?path=     — directory entries (lease)
+POST   /api/v1/sandbox/{id}/fs/mkdir?path=    — create a directory (lease)
 POST   /api/v1/sandbox/{id}/host?path=        — prepare file for host retrieval (returns URL)
 GET    /api/v1/sandbox/{id}/hosted/{name}     — fetch a prepared hosted file
 GET    /api/v1/state                — raw state file
 ```
+
+## Filesystem API
+
+The `fs/file`, `fs/stat`, `fs/list` and `fs/mkdir` routes let a supervisor work on
+a sandbox's files without running a command. They are for callers that hold the
+execution lease:
+
+- **Lease**: send the lease token in the `X-Lease-Token` header. A missing header
+  is 422; a missing, expired or replaced lease is 409, as for `/shell`.
+- **Paths** are the paths sandboxed commands see and must be under `/home` or
+  `/uploads`. `..` is refused.
+- **Symbolic links are never followed**, in any part of a path. A path that
+  crosses one is refused with `symlink`. A link appears in `fs/list` with
+  `is_symlink: true`; writing to its path replaces the link, and deleting removes
+  the link, never its target. Use `/shell` to work through links.
+- **Size**: a read or write larger than `AGENTJAIL_MAX_FILE_BYTES` is 413. Read a
+  larger file in parts with `offset` and `length`.
+
+| Route | Parameters | Returns |
+|---|---|---|
+| `GET fs/file` | `path`, `offset` (default 0), `length` (default to the end) | the file's bytes, or the requested part |
+| `PUT fs/file` | `path`, `parents` (default true), `overwrite` (default true); body is the content | `{status, path, size}`. An overwrite replaces the file atomically and keeps its mode |
+| `DELETE fs/file` | `path`, `recursive` (default false) | `{status, path}`. Removes a file, or a directory when it is empty or `recursive` is set |
+| `GET fs/stat` | `path` | `{name, type, size, is_symlink, modified_ms}` |
+| `GET fs/list` | `path` | `{entries: [...]}`, the same shape, sorted by name |
+| `POST fs/mkdir` | `path`, `parents` (default true) | `{status, path}` |
+
+Filesystem errors carry a machine-readable code:
+`{"detail": {"code": "not_found", "message": "..."}}`.
+
+| Code | Status | Meaning |
+|---|---|---|
+| `invalid_path` | 400 | outside `/home` and `/uploads`, contains `..`, or names a root that cannot be changed |
+| `symlink` | 400 | the path crosses or is a symbolic link |
+| `not_found` | 404 | no such file or directory |
+| `exists` | 409 | already exists and `overwrite` or `parents` did not allow it |
+| `is_directory` | 409 | a file was expected |
+| `not_directory` | 409 | a directory was expected |
+| `not_empty` | 409 | directory is not empty and `recursive` was not set |
+| `permission` | 403 | not permitted, or not a regular file |
+| `too_large` | 413 | over `AGENTJAIL_MAX_FILE_BYTES` |
+
+`fs/download`, `host` and the `sandbox_read_media` tool read files the same way:
+they refuse symbolic links, paths outside `/home` and `/uploads`, and files over
+the size limit. They do not need a lease.
 
 ## MCP Tools (10)
 

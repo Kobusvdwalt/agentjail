@@ -38,6 +38,7 @@ default_time_limit: 60
 | `AGENTJAIL_API_TOKEN` | required | Random service bearer credential, at least 32 characters; HTTP startup fails without it. |
 | `AGENTJAIL_MAX_OUTPUT_BYTES` | `65536` | Retained raw bytes per stdout/stderr stream, range 1–1048576. |
 | `AGENTJAIL_MAX_ACTIVE_COMMANDS` | `8` | Active command limit per service, range 1–128; excess returns 429. |
+| `AGENTJAIL_MAX_FILE_BYTES` | `52428800` | Largest file the filesystem API reads or writes in one request; larger returns 413. |
 | `AGENTJAIL_HOST` | `0.0.0.0` | Listen address |
 | `AGENTJAIL_PORT` | `8000` | Listen port |
 | `AGENTJAIL_SANDBOX_BASE_DIR` | `/var/lib/agentjail/sandboxes` | Where sandbox directories are stored |

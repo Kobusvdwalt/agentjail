@@ -26,7 +26,7 @@ curl -s http://localhost:8000/api/v1/state | python3 -c "import sys,json; print(
 - **Adding a runner**: New module in `src/agentjail/sandbox/`, implement `setup_sandbox()` + `run_command()`, register in `manager.py`, add to `Literal` in `config.py`.
 - **Config**: All settings via pydantic-settings with `AGENTJAIL_` env prefix. No hardcoded values.
 - **State file**: Always use `StateManager` (filelock + atomic writes). Never write the JSON directly.
-- **Path safety**: All filesystem API operations must go through `_resolve_safe()` for path traversal protection.
+- **Path safety**: Filesystem API operations on paths sandboxed code can write (`/home`) must use the descriptor-walking functions in `sandbox/filesystem.py` (`fs_read`, `fs_write_file`, …), which never follow symbolic links. Never resolve such a path to a string and reopen it. `_resolve_safe()` is only for directories sandboxed code cannot write.
 
 ## Documentation Rules
 

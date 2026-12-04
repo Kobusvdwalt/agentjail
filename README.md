@@ -154,6 +154,12 @@ POST   /api/v1/sandbox/{id}/lease/renew — renew execution ownership
 POST   /api/v1/sandbox/{id}/shell   — run shell command (via /bin/sh -c)
 POST   /api/v1/sandbox/{id}/fs/upload   — upload a file (multipart)
 GET    /api/v1/sandbox/{id}/fs/download?path= — download a file directly
+GET    /api/v1/sandbox/{id}/fs/file?path=     — read a file (lease)
+PUT    /api/v1/sandbox/{id}/fs/file?path=     — write a file from the request body (lease)
+DELETE /api/v1/sandbox/{id}/fs/file?path=     — delete a file or directory (lease)
+GET    /api/v1/sandbox/{id}/fs/stat?path=     — type, size and modified time (lease)
+GET    /api/v1/sandbox/{id}/fs/list?path=     — directory entries (lease)
+POST   /api/v1/sandbox/{id}/fs/mkdir?path=    — create a directory (lease)
 POST   /api/v1/sandbox/{id}/host?path=        — prepare file for host retrieval (returns URL)
 GET    /api/v1/sandbox/{id}/hosted/{name}     — fetch a prepared hosted file
 GET    /api/v1/state                 — raw state file
@@ -239,6 +245,7 @@ default_time_limit: 60
 | `AGENTJAIL_API_TOKEN` | required | Random service bearer credential, at least 32 characters |
 | `AGENTJAIL_MAX_OUTPUT_BYTES` | `65536` | Retained raw bytes per output stream, range 1–1048576 |
 | `AGENTJAIL_MAX_ACTIVE_COMMANDS` | `8` | Active command limit, range 1–128 |
+| `AGENTJAIL_MAX_FILE_BYTES` | `52428800` | Largest file the filesystem API reads or writes in one request |
 | `AGENTJAIL_HOST` | `0.0.0.0` | Listen address |
 | `AGENTJAIL_PORT` | `8000` | Listen port |
 | `AGENTJAIL_RUNNER` | `nsjail` | Sandbox runner: `nsjail`, `chroot`, or `bare` |

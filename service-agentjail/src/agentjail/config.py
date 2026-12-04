@@ -87,6 +87,8 @@ class AgentjailSettings(BaseSettings):
     api_token: SecretStr | None = Field(default=None, min_length=32)
     max_output_bytes: int = Field(default=65_536, ge=1, le=1_048_576)
     max_active_commands: int = Field(default=8, ge=1, le=128)
+    max_file_bytes: int = Field(default=52_428_800, ge=1)
+    """Largest file the filesystem API reads or writes in one request."""
 
     sandbox_base_dir: Path = Path("/var/lib/agentjail/sandboxes")
     state_file: Path = Path("/var/lib/agentjail/state.json")
