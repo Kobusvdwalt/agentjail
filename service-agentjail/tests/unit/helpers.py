@@ -17,9 +17,7 @@ async def remove_sandbox(
     await client.delete(f"/sandbox/{sandbox_id}", params={"force": True})
 
 
-async def shell(
-    client: httpx.AsyncClient, sandbox_id: str, command: str, timeout: int | None = None
-) -> dict:
+async def lease(client: httpx.AsyncClient, sandbox_id: str) -> str:
     tokens = _lease_tokens.setdefault(client, {})
     if sandbox_id not in tokens:
         grant = await client.post(
@@ -27,7 +25,31 @@ async def shell(
         )
         assert grant.status_code == 200
         tokens[sandbox_id] = grant.json()["lease_token"]
-    body: dict = {"command": command, "lease_token": tokens[sandbox_id]}
+    return tokens[sandbox_id]
+
+
+async def fs(
+    client: httpx.AsyncClient,
+    method: str,
+    sandbox_id: str,
+    operation: str,
+    path: str,
+    content: bytes | None = None,
+    **params,
+) -> httpx.Response:
+    return await client.request(
+        method,
+        f"/sandbox/{sandbox_id}/fs/{operation}",
+        params={"path": path, **params},
+        content=content,
+        headers={"X-Lease-Token": await lease(client, sandbox_id)},
+    )
+
+
+async def shell(
+    client: httpx.AsyncClient, sandbox_id: str, command: str, timeout: int | None = None
+) -> dict:
+    body: dict = {"command": command, "lease_token": await lease(client, sandbox_id)}
     if timeout is not None:
         body["timeout"] = timeout
     resp = await client.post(f"/sandbox/{sandbox_id}/shell", json=body)

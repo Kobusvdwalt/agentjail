@@ -316,6 +316,6 @@ async def test_service_restart_invalidates_leases_but_keeps_files(settings):
         assert current.lease_token != grant.lease_token
         assert (
             await replacement.sandbox_fs_download(sandbox.id, "/home/proof")
-        ).read_text() == "saved"
+        ) == b"saved"
     finally:
         await replacement.shutdown()
